@@ -44,11 +44,11 @@ public final class ClientMap {
     }
 
     static final class MapScreen extends Screen {
-        private final int bpp;
+        private final double bpp;
         private double zoom = 1, cx = Net.MW / 2.0, cy = Net.MH / 2.0; // view center in map pixels
         private long lastClick;
 
-        MapScreen(int bpp) { super(Component.literal("World Map")); this.bpp = bpp; }
+        MapScreen(double bpp) { super(Component.literal("World Map")); this.bpp = bpp; }
 
         private double scale() { return Math.min(width / (double) Net.MW, height / (double) Net.MH) * zoom; }
         private int sx(double px) { return (int) (width / 2.0 + (px - cx) * scale()); }

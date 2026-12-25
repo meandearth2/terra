@@ -22,13 +22,14 @@ public final class EarthData {
     private final boolean flatOcean;
     private final short[] overview = new short[OW * OH];
     private final Path cache;
+    private final java.util.Set<Short> fill = new java.util.HashSet<>();
     private final ConcurrentHashMap<Integer, short[]> tiles = new ConcurrentHashMap<>();
 
     /** seaOverride: raw pixel value of sea level, or -1 to detect it. */
     public EarthData(Path source, Path cache, int seaOverride) throws IOException {
         this.cache = cache;
         Path meta = cache.resolve("meta.bin");
-        String stamp = source.getFileName() + ":" + Files.size(source);
+        String stamp = "v2:" + source.getFileName() + ":" + Files.size(source);
         if (!upToDate(meta, stamp)) convert(source, meta, stamp);
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(meta)))) {
             in.readUTF();
@@ -41,6 +42,8 @@ public final class EarthData {
             else if (flatOcean) sea = ocean[0];
             else sea = min + (int) ((max - min) * (10994.0 / 19842)); // assume trench-to-Everest range
         }
+        findWaterFill();
+        System.out.println("[Terra] heightmap min=" + min + " max=" + max + " sea=" + sea + " waterFill=" + fill);
     }
 
     private static boolean upToDate(Path meta, String stamp) {
@@ -103,7 +106,23 @@ public final class EarthData {
         }
     }
 
+    /** Some maps fill parts of the ocean with a second value. A value covering 40% of a row is water. */
+    private void findWaterFill() {
+        for (int y = 0; y < OH; y++) {
+            short[] row = java.util.Arrays.copyOfRange(overview, y * OW, (y + 1) * OW);
+            java.util.Arrays.sort(row);
+            int run = 1;
+            for (int x = 1; x < OW; x++) {
+                run = row[x] == row[x - 1] ? run + 1 : 1;
+                if (run > OW * 2 / 5 && toRaw(row[x]) > sea && toRaw(row[x]) - sea < (max - sea) / 20) fill.add(row[x]);
+            }
+        }
+    }
+
+    private int toRaw(short s) { return signed ? s : s & 0xFFFF; }
+
     private float toMeters(short s) {
+        if (fill.contains(s)) return -1000;
         if (signed) return s;
         int v = s & 0xFFFF;
         if (v > sea) return (v - sea) * 8848f / Math.max(1, max - sea);

@@ -1,5 +1,8 @@
 package com.terra.mod;
 
+import java.io.*;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -14,18 +17,41 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class Net {
-    public static final int MW = 512, MH = 256;
+    public static final int MW = 768, MH = 384;
 
-    public record MapData(int blocksPerPixel, int[] colors) {}
+    public record MapData(double blocksPerPixel, int[] colors) {}
     public record Teleport(int x, int z) {}
 
     private static final SimpleChannel CH = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("terra", "main"), () -> "1", "1"::equals, "1"::equals);
 
+    /** RGB bytes, compressed to stay under the packet size limit. */
+    private static byte[] pack(int[] colors) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DeflaterOutputStream z = new DeflaterOutputStream(bytes)) {
+            for (int c : colors) { z.write(c >> 16); z.write(c >> 8); z.write(c); }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static int[] unpack(byte[] data) {
+        try (InflaterInputStream z = new InflaterInputStream(new ByteArrayInputStream(data))) {
+            byte[] raw = z.readNBytes(MW * MH * 3);
+            int[] out = new int[MW * MH];
+            for (int i = 0; i < out.length; i++)
+                out[i] = (raw[i * 3] & 255) << 16 | (raw[i * 3 + 1] & 255) << 8 | (raw[i * 3 + 2] & 255);
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     static void register() {
         CH.registerMessage(0, MapData.class,
-                (m, b) -> { b.writeInt(m.blocksPerPixel); b.writeVarIntArray(m.colors); },
-                b -> new MapData(b.readInt(), b.readVarIntArray()),
+                (m, b) -> { b.writeDouble(m.blocksPerPixel); b.writeByteArray(pack(m.colors)); },
+                b -> new MapData(b.readDouble(), unpack(b.readByteArray())),
                 (m, ctx) -> {
                     ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                             () -> () -> ClientMap.open(m)));
@@ -55,20 +81,24 @@ public final class Net {
         ServerLevel level = p.serverLevel();
         var gen = level.getChunkSource().getGenerator();
         Planet planet = gen instanceof PlanetGenerator g ? Planet.get(g.gaia) : null;
-        int bpp = planet != null ? planet.widthBlocks() / MW : 64;
+        double bpp = planet != null ? planet.widthBlocks() / (double) MW : 42;
         var sampler = level.getChunkSource().randomState().sampler();
         int[] out = new int[MW * MH];
+        double seconds = level.getGameTime() / 20.0;
         for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
-            int bx = (x - MW / 2) * bpp, bz = (y - MH / 2) * bpp;
-            if (planet != null) {
-                double m = planet.coarse(bx, bz);
-                out[y * MW + x] = m < 0 ? (m < -2000 ? 0x123A6B : 0x2A6FB0)
-                        : planet.temperatureAt(bz, m) < -3 ? 0xF0F4F7
-                        : m > 3000 ? 0x8C7B6B : m > 1200 ? 0xA89060
-                        : planet.moisture(bx, bz) < 0.3 ? 0xD9C27E : 0x4F8F45;
-            } else {
+            int bx = (int) ((x - MW / 2) * bpp), bz = (int) ((y - MH / 2) * bpp);
+            if (planet == null) {
                 out[y * MW + x] = color(gen.getBiomeSource().getNoiseBiome(bx >> 2, 16, bz >> 2, sampler));
+                continue;
             }
+            double m = planet.coarse(bx, bz);
+            double t = planet.temperatureAt(bx, bz, m), wet = planet.moisture(bx, bz);
+            double slope = m - planet.coarse((int) (bx - bpp), (int) (bz - bpp));
+            double grain = PlanetSim.fbm(7, x, y, 16);
+            int c = planet.isGaia() ? EarthColors.rgb(planet.u(bx), planet.v(bz))
+                    : MapColors.color(m, t, wet, slope, grain);
+            if (planet.climate().raining(planet.seed(), planet.u(bx), planet.v(bz), seconds)) c = MapColors.mix(c, 0xDDE3EA, 0.45);
+            out[y * MW + x] = c;
         }
         CH.send(PacketDistributor.PLAYER.with(() -> p), new MapData(bpp, out));
     }

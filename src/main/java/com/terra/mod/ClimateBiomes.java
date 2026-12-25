@@ -23,7 +23,8 @@ public class ClimateBiomes extends BiomeSource {
 
     private static final List<ResourceKey<Biome>> ALL = List.of(Biomes.OCEAN, Biomes.FROZEN_OCEAN, Biomes.WARM_OCEAN,
             Biomes.BEACH, Biomes.SNOWY_PLAINS, Biomes.FROZEN_PEAKS, Biomes.STONY_PEAKS, Biomes.TAIGA, Biomes.PLAINS,
-            Biomes.FOREST, Biomes.DESERT, Biomes.SAVANNA, Biomes.JUNGLE);
+            Biomes.FOREST, Biomes.DESERT, Biomes.SAVANNA, Biomes.JUNGLE,
+            Biomes.DEEP_OCEAN);
 
     private final boolean gaia;
     // The game asks for the biome hundreds of times up each column, so work it out only once.
@@ -46,15 +47,25 @@ public class ClimateBiomes extends BiomeSource {
 
     private ResourceKey<Biome> pick(int x, int z) {
         Planet p = Planet.get(gaia);
-        double m = p.meters(x, z), t = p.temperatureAt(z, m);
-        if (m < 0) return t < -2 ? Biomes.FROZEN_OCEAN : t > 22 ? Biomes.WARM_OCEAN : Biomes.OCEAN;
+        double m = p.meters(x, z), t = p.temperatureAt(x, z, m);
+        if (m < 0) return t < -2 ? Biomes.FROZEN_OCEAN : t > 22 ? Biomes.WARM_OCEAN : m < -2000 ? Biomes.DEEP_OCEAN : Biomes.OCEAN;
         if (m > 4500) return Biomes.FROZEN_PEAKS;
-        if (t < -3) return Biomes.SNOWY_PLAINS;
+        if (t < -12) return Biomes.SNOWY_PLAINS;
         if (m > 3000) return Biomes.STONY_PEAKS;
         if (m < 10) return Biomes.BEACH;
         double w = p.moisture(x, z);
+        if (p.isGaia()) { // trust the satellite photo for what actually grows there
+            switch (EarthColors.cover(p.u(x), p.v(z))) {
+                case ICE: return Biomes.SNOWY_PLAINS;
+                case DESERT: return Biomes.DESERT;
+                case DRY: return t > 18 ? Biomes.SAVANNA : Biomes.PLAINS;
+                case GRASS: return t > 18 ? Biomes.SAVANNA : Biomes.PLAINS;
+                case FOREST: return t > 21 ? Biomes.JUNGLE : t < 8 ? Biomes.TAIGA : Biomes.FOREST;
+                default: break; // coast pixel that looks like water: use the climate
+            }
+        }
         if (t < 8) return Biomes.TAIGA;
-        if (t < 20) return w > 0.5 ? Biomes.FOREST : Biomes.PLAINS;
-        return w < 0.3 ? Biomes.DESERT : w < 0.7 ? Biomes.SAVANNA : Biomes.JUNGLE;
+        if (t < 20) return w > 0.4 ? Biomes.FOREST : Biomes.PLAINS;
+        return w < 0.22 ? Biomes.DESERT : w < 0.6 ? Biomes.SAVANNA : Biomes.JUNGLE;
     }
 }

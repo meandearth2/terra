@@ -6,14 +6,15 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 /** Block-space view of the planet: 64 blocks per grid cell, about 65 km x 33 km. */
 public final class Planet {
-    public static final int CELL = 64, SEA = 63, TOP = 1960;
-    public static final double VERTICAL = 0.2; // blocks per meter of real elevation
+    public static final int CELL = 64, SEA = 63, TOP = 955;
+    public static final double VERTICAL = 0.1; // blocks per meter of real elevation
     private static long seed;
     private static Planet realistic, gaia;
     public static boolean gaiaMissing;
 
     private final float[] elev;   // Realistic
     private final EarthData earth; // Gaia
+    private Bathymetry seaFloor;
     private final int w, h, cell;
 
     private Planet(float[] elev, EarthData earth, int w, int h, int cell) {
@@ -27,7 +28,7 @@ public final class Planet {
             if (gaia == null) gaia = loadEarth();
             return gaia;
         }
-        if (realistic == null) realistic = new Planet(PlanetSim.run(seed, TerraMod.MILLION_YEARS.get()), null,
+        if (realistic == null) realistic = new Planet(PlanetSim.run(seed, TerraMod.MILLION_YEARS.get(), TerraMod.OCEAN_PERCENT.get()), null,
                 PlanetSim.W, PlanetSim.H, CELL);
         return realistic;
     }
@@ -40,7 +41,13 @@ public final class Planet {
                 Path f = dir.resolve(name);
                 if (Files.exists(f)) {
                     EarthData d = new EarthData(f, dir.resolve("earth_cache"), TerraMod.SEA_VALUE.get());
-                    return new Planet(null, d, d.width, d.height, TerraMod.GAIA_BLOCKS_PER_PIXEL.get());
+                    Planet p = new Planet(null, d, d.width, d.height, TerraMod.GAIA_BLOCKS_PER_PIXEL.get());
+                    try {
+                        p.seaFloor = new Bathymetry(dir.resolve("bathymetry"));
+                    } catch (Exception ex) {
+                        System.out.println("[Terra] no sea floor data, using a flat 3700 m ocean: " + ex);
+                    }
+                    return p;
                 }
             }
         } catch (Throwable ex) {
@@ -53,8 +60,21 @@ public final class Planet {
     }
 
     private float sample(int x, int y) {
-        if (earth != null) return earth.get(x, y);
+        if (earth != null) return seaDepth(earth.get(x, y), (x + 0.5) / w, (y + 0.5) / h);
         return elev[Math.max(0, Math.min(h - 1, y)) * w + Math.floorMod(x, w)];
+    }
+
+    /** The heightmap says where the ocean is; the sea floor data says how deep. */
+    private float seaDepth(float m, double u, double v) {
+        if (m >= 0) return m;
+        return seaFloor == null ? -3700 : (float) Math.min(-10, seaFloor.depth(u, v));
+    }
+
+    public boolean isGaia() { return earth != null; }
+
+    public boolean isDesert(int bx, int bz, double temp) {
+        if (earth != null) return EarthColors.cover(u(bx), v(bz)) == EarthColors.Cover.DESERT;
+        return temp > 12 && moisture(bx, bz) < 0.22;
     }
 
     public int widthBlocks() { return w * cell; }
@@ -68,7 +88,7 @@ public final class Planet {
         double tx = gx - x, ty = gy - y;
         double m = (sample(x, y) * (1 - tx) + sample(x + 1, y) * tx) * (1 - ty)
                  + (sample(x, y + 1) * (1 - tx) + sample(x + 1, y + 1) * tx) * ty;
-        double rough = earth != null ? (m > 0 ? 8 + m * 0.02 : 5) : 15 + Math.max(0, m) * 0.12;
+        double rough = earth != null ? (m > 0 ? 8 + m * 0.02 : 12) : 15 + Math.max(0, m) * 0.12;
         double nx = bx / 4.0, nz = bz / 4.0;
         return m + rough * (PlanetSim.noise(seed + 9, nx, nz, 8) + 0.4 * PlanetSim.noise(seed + 10, nx * 4, nz * 4, 8));
     }
@@ -76,34 +96,35 @@ public final class Planet {
     /** Cheap, coarse elevation for the map and climate. */
     public double coarse(int bx, int bz) {
         if (earth == null) return meters(bx, bz);
-        return earth.overview(bx / (double) widthBlocks() + 0.5, bz / (halfHeight() * 2) + 0.5);
+        double u = bx / (double) widthBlocks() + 0.5, v = bz / (halfHeight() * 2) + 0.5;
+        return seaDepth(earth.overview(u, v), u, v);
     }
 
     public int surface(int bx, int bz) { return surfaceAt(meters(bx, bz)); }
 
     public int surfaceAt(double m) {
-        return SEA + (int) Math.max(-110, Math.min(TOP - SEA, m * (m > 0 ? VERTICAL : 0.025)));
+        return SEA + (int) Math.max(-1095, Math.min(TOP - SEA, m * VERTICAL));
     }
 
-    public double temperature(int bx, int bz) { return temperatureAt(bz, meters(bx, bz)); }
+    private Climate climate;
 
-    public double temperatureAt(int bz, double m) {
-        double lat = Math.min(1, Math.abs(bz) / halfHeight());
-        return 30 - 55 * lat * lat - 6.5 * Math.max(0, m) / 1000;
+    public synchronized Climate climate() {
+        if (climate == null) climate = new Climate((u, v) -> (float) coarse(
+                (int) ((u - 0.5) * widthBlocks()), (int) ((v - 0.5) * halfHeight() * 2)));
+        return climate;
     }
 
-    /** 0 = dry, 1 = wet. Wind bands pick the direction moisture comes from. */
-    public double moisture(int bx, int bz) {
-        double lat = Math.abs(bz) / halfHeight() * 90;
-        int upwind = lat < 30 || lat > 60 ? 1 : -1;
-        double wet = 1;
-        for (int i = 1; i <= 24; i++) {
-            double m = coarse(bx + upwind * i * (int) (halfHeight() / 64), bz);
-            if (m < 0) break;
-            wet -= 0.025 + (m > 2000 ? 0.1 : 0);
-        }
-        if (lat < 10) wet += 0.35;
-        if (lat > 18 && lat < 33) wet -= 0.35;
-        return Math.max(0, Math.min(1, wet));
+    public double u(double bx) { return bx / widthBlocks() + 0.5; }
+    public double v(double bz) { return Math.max(0, Math.min(1, bz / (halfHeight() * 2) + 0.5)); }
+
+    public double temperature(int bx, int bz) { return temperatureAt(bx, bz, meters(bx, bz)); }
+
+    public double temperatureAt(int bx, int bz, double m) {
+        return climate().seaLevelTemp(u(bx), v(bz)) - 6.5 * Math.max(0, m) / 1000;
     }
+
+    /** 0 = dry, 1 = wet. */
+    public double moisture(int bx, int bz) { return climate().rain(u(bx), v(bz)); }
+
+    public long seed() { return seed; }
 }

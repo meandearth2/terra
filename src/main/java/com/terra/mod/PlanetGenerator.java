@@ -31,17 +31,21 @@ public class PlanetGenerator extends ChunkGenerator {
 
     @Override protected Codec<? extends ChunkGenerator> codec() { return CODEC; }
 
+    /** Only a crust is generated under the surface, which saves a lot of work on slow computers. */
+    private int bottom(int top) { return Math.max(getMinY(), top - 96); }
+
     /** Rock layers: basalt under oceans, granite in mountain cores, sedimentary bands in lowlands. */
-    private BlockState block(int y, int top, double temp) {
-        if (y == getMinY()) return Blocks.BEDROCK.defaultBlockState();
+    private BlockState block(int y, int top, double temp, boolean desert) {
+        if (y < bottom(top)) return Blocks.AIR.defaultBlockState();
+        if (y == bottom(top)) return Blocks.BEDROCK.defaultBlockState();
         if (y > top) return y <= Planet.SEA ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
-        if (y < 0) return Blocks.DEEPSLATE.defaultBlockState();
-        boolean sea = top < Planet.SEA, peak = top > 650;
+        if (y < top - 64) return Blocks.DEEPSLATE.defaultBlockState();
+        boolean sea = top < Planet.SEA, peak = top > 360;
         if (y == top) {
             if (sea) return Blocks.GRAVEL.defaultBlockState();
-            if (temp < -3) return Blocks.SNOW_BLOCK.defaultBlockState();
+            if (temp < -12) return Blocks.SNOW_BLOCK.defaultBlockState();
             if (peak) return Blocks.STONE.defaultBlockState();
-            if (top <= Planet.SEA + 2 || temp > 27) return Blocks.SAND.defaultBlockState();
+            if (top <= Planet.SEA + 2 || desert) return Blocks.SAND.defaultBlockState();
             return Blocks.GRASS_BLOCK.defaultBlockState();
         }
         if (y > top - 4 && !peak) return Blocks.DIRT.defaultBlockState();
@@ -62,15 +66,16 @@ public class PlanetGenerator extends ChunkGenerator {
                 int wx = chunk.getPos().getMinBlockX() + x, wz = chunk.getPos().getMinBlockZ() + z;
                 double m = p.meters(wx, wz);
                 int top = p.surfaceAt(m);
-                double temp = p.temperatureAt(wz, m);
-                for (int y = getMinY(); y <= Math.max(top, Planet.SEA); y++) {
-                    BlockState s = block(y, top, temp);
+                double temp = p.temperatureAt(wx, wz, m);
+                boolean desert = p.isDesert(wx, wz, temp);
+                for (int y = bottom(top); y <= Math.max(top, Planet.SEA); y++) {
+                    BlockState s = block(y, top, temp, desert);
                     // writing straight into the chunk section is much faster than chunk.setBlockState
                     chunk.getSection(chunk.getSectionIndex(y)).setBlockState(x, y & 15, z, s, false);
                 }
-                floor.update(x, top, z, block(top, top, temp));
+                floor.update(x, top, z, block(top, top, temp, desert));
                 int high = Math.max(top, Planet.SEA);
-                surf.update(x, high, z, block(high, top, temp));
+                surf.update(x, high, z, block(high, top, temp, desert));
             }
             return chunk;
         }, ex);
@@ -86,8 +91,9 @@ public class PlanetGenerator extends ChunkGenerator {
         Planet p = Planet.get(gaia);
         int top = p.surface(x, z);
         double temp = p.temperature(x, z);
+        boolean desert = p.isDesert(x, z, temp);
         BlockState[] col = new BlockState[level.getHeight()];
-        for (int i = 0; i < col.length; i++) col[i] = block(level.getMinBuildHeight() + i, top, temp);
+        for (int i = 0; i < col.length; i++) col[i] = block(level.getMinBuildHeight() + i, top, temp, desert);
         return new NoiseColumn(level.getMinBuildHeight(), col);
     }
 
@@ -95,9 +101,9 @@ public class PlanetGenerator extends ChunkGenerator {
                                        StructureManager sm, ChunkAccess c, GenerationStep.Carving step) {}
     @Override public void buildSurface(WorldGenRegion r, StructureManager sm, RandomState rs, ChunkAccess c) {}
     @Override public void spawnOriginalMobs(WorldGenRegion r) {}
-    @Override public int getGenDepth() { return 2032; }
+    @Override public int getGenDepth() { return 2112; }
     @Override public int getSeaLevel() { return Planet.SEA; }
-    @Override public int getMinY() { return -64; }
+    @Override public int getMinY() { return -1152; }
     @Override public void addDebugScreenInfo(List<String> list, RandomState rs, BlockPos pos) {
         list.add("Terra elevation: " + (int) Planet.get(gaia).meters(pos.getX(), pos.getZ()) + " m");
     }
