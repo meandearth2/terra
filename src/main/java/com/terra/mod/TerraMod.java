@@ -1,0 +1,63 @@
+package com.terra.mod;
+
+import com.mojang.serialization.Codec;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
+
+@Mod("terra")
+public class TerraMod {
+    public static final ForgeConfigSpec CONFIG;
+    public static final ForgeConfigSpec.IntValue MILLION_YEARS;
+    public static final ForgeConfigSpec.IntValue GAIA_BLOCKS_PER_PIXEL, SEA_VALUE;
+    static {
+        ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
+        MILLION_YEARS = b.comment("Million years of tectonics for Realistic worlds. Don't change after creating a world.")
+                .defineInRange("millionYears", 500, 10, 5000);
+        GAIA_BLOCKS_PER_PIXEL = b.comment("Gaia size. 31 with a 43200 px map is about 1 block = 30 m.")
+                .defineInRange("gaiaBlocksPerPixel", 31, 1, 928);
+        SEA_VALUE = b.comment("Raw pixel value of sea level in an unsigned heightmap. -1 = detect.")
+                .defineInRange("earthSeaValue", -1, -1, 65535);
+        CONFIG = b.build();
+    }
+
+    private static final DeferredRegister<Codec<? extends ChunkGenerator>> GENERATORS =
+            DeferredRegister.create(Registries.CHUNK_GENERATOR, "terra");
+    private static final DeferredRegister<Codec<? extends BiomeSource>> SOURCES =
+            DeferredRegister.create(Registries.BIOME_SOURCE, "terra");
+    static final RegistryObject<Codec<PlanetGenerator>> GEN = GENERATORS.register("planet", () -> PlanetGenerator.CODEC);
+    static final RegistryObject<Codec<ClimateBiomes>> BIOMES = SOURCES.register("climate", () -> ClimateBiomes.CODEC);
+
+    @SuppressWarnings("removal")
+    public TerraMod() {
+        var bus = FMLJavaModLoadingContext.get().getModEventBus();
+        GENERATORS.register(bus);
+        SOURCES.register(bus);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CONFIG);
+        Net.register();
+        MinecraftForge.EVENT_BUS.addListener((ServerAboutToStartEvent e) ->
+                Planet.reset(e.getServer().getWorldData().worldGenOptions().seed()));
+        MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
+            if (Planet.gaiaMissing) e.getEntity().sendSystemMessage(
+                    Component.literal("Terra: could not load the heightmap in config/terra, so Gaia is all ocean."));
+        });
+        MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> e.getDispatcher().register(
+                Commands.literal("map").executes(c -> {
+                    Net.sendMap(c.getSource().getPlayerOrException());
+                    return 1;
+                })));
+    }
+}
