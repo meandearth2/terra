@@ -28,8 +28,8 @@ public class TerraMod {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
         MILLION_YEARS = b.comment("Million years of tectonics for Realistic worlds. Don't change after creating a world.")
                 .defineInRange("millionYears", 500, 10, 5000);
-        GAIA_BLOCKS_PER_PIXEL = b.comment("Gaia size. 31 with a 43200 px map is about 1 block = 30 m.")
-                .defineInRange("gaiaBlocksPerPixel", 31, 1, 928);
+        GAIA_BLOCKS_PER_PIXEL = b.comment("Gaia size. 928 with a 43200 px map is about 1 block = 1 m.")
+                .defineInRange("gaiaPixelBlocks", 928, 1, 928);
         SEA_VALUE = b.comment("Raw pixel value of sea level in an unsigned heightmap. -1 = detect.")
                 .defineInRange("earthSeaValue", -1, -1, 65535);
         SPAWN_LAT = b.comment("Where a Gaia world starts.").defineInRange("gaiaSpawnLatitude", 40.0, -80, 80);
@@ -61,6 +61,17 @@ public class TerraMod {
         });
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::spawnOnLand);
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::moveRain);
+        MinecraftForge.EVENT_BUS.addListener(WorldEvents::quietDeep);
+        MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> {
+            e.getDispatcher().register(Commands.literal("peak").requires(s -> s.hasPermission(2))
+                    .executes(c -> Net.extreme(c.getSource().getPlayerOrException(), 1)));
+            for (Cities.Site site : Cities.SITES)
+                e.getDispatcher().register(Commands.literal("goto").requires(s -> s.hasPermission(2))
+                        .then(Commands.literal(site.name())
+                                .executes(c -> Net.visit(c.getSource().getPlayerOrException(), site))));
+            e.getDispatcher().register(Commands.literal("deep").requires(s -> s.hasPermission(2))
+                    .executes(c -> Net.extreme(c.getSource().getPlayerOrException(), -1)));
+        });
         MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> e.getDispatcher().register(
                 Commands.literal("map").executes(c -> {
                     Net.sendMap(c.getSource().getPlayerOrException());

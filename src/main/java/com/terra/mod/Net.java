@@ -1,6 +1,10 @@
 package com.terra.mod;
 
 import java.io.*;
+import java.util.PriorityQueue;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 import net.minecraft.core.Holder;
@@ -69,11 +73,68 @@ public final class Net {
     static void sendTeleport(int x, int z) { CH.sendToServer(new Teleport(x, z)); }
 
     private static void teleport(ServerPlayer p, Teleport t) {
-        if (p == null || !p.hasPermissions(2) || Math.abs(t.x) > 29_000_000 || Math.abs(t.z) > 29_000_000) return;
+        if (p == null || Math.abs(t.x) > 29_000_000 || Math.abs(t.z) > 29_000_000) return;
+        if (!p.hasPermissions(2)) {
+            p.sendSystemMessage(Component.literal("Teleporting needs cheats turned on."));
+            return;
+        }
+        goTo(p, t.x, t.z, Heightmap.Types.MOTION_BLOCKING);
+    }
+
+    private static void goTo(ServerPlayer p, int x, int z, Heightmap.Types type) {
         ServerLevel level = p.serverLevel();
-        level.getChunk(t.x >> 4, t.z >> 4); // generate before reading the height
-        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, t.x, t.z);
-        p.teleportTo(level, t.x + 0.5, y + 1, t.z + 0.5, p.getYRot(), p.getXRot());
+        level.getChunk(x >> 4, z >> 4); // generate before reading the height
+        int y = level.getHeight(type, x, z);
+        p.stopRiding();
+        p.teleportTo(level, x + 0.5, y + 1, z + 0.5, p.getYRot(), p.getXRot());
+        p.fallDistance = 0;
+    }
+
+    /** /goto name: jump to a landmark or airport on Gaia. */
+    static int visit(ServerPlayer p, Cities.Site site) {
+        if (!(p.serverLevel().getChunkSource().getGenerator() instanceof PlanetGenerator gen) || !gen.gaia) {
+            p.sendSystemMessage(Component.literal("These places are only in Gaia worlds."));
+            return 0;
+        }
+        int[] at = Cities.blockOf(site, 40_075_000.0 / Planet.get(true).widthBlocks());
+        goTo(p, at[0], at[1], Heightmap.Types.MOTION_BLOCKING);
+        p.setYRot(180); // look north, toward the landmark
+        p.teleportTo(p.serverLevel(), p.getX(), p.getY(), p.getZ(), 180, -20);
+        return 1;
+    }
+
+    /** /peak (sign 1) and /deep (sign -1): find the planet's highest or lowest point and go there. */
+    static int extreme(ServerPlayer p, int sign) {
+        if (!(p.serverLevel().getChunkSource().getGenerator() instanceof PlanetGenerator gen)) {
+            p.sendSystemMessage(Component.literal("This only works in the overworld of a Realistic or Gaia world."));
+            return 0;
+        }
+        Planet planet = Planet.get(gen.gaia);
+        int step = planet.widthBlocks() / 1024;
+        // coarse pass over the whole planet, keeping the best few spots
+        PriorityQueue<double[]> best = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+        for (int i = 0; i < 1024; i++) for (int j = 0; j < 512; j++) {
+            int x = (i - 512) * step, z = (j - 256) * step;
+            best.add(new double[]{sign * planet.coarse(x, z), x, z});
+            if (best.size() > 12) best.poll();
+        }
+        // then search closely around each of them
+        double top = -Double.MAX_VALUE;
+        int bx = 0, bz = 0, fine = Math.max(1, step / 40);
+        for (double[] spot : best)
+            for (int dx = -step; dx <= step; dx += fine) for (int dz = -step; dz <= step; dz += fine) {
+                int x = (int) spot[1] + dx, z = (int) spot[2] + dz;
+                double v = sign * planet.meters(x, z);
+                if (v > top) { top = v; bx = x; bz = z; }
+            }
+        if (sign < 0) { // so you can survive and see down there
+            p.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING, 20 * 600));
+            p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 20 * 600));
+        }
+        goTo(p, bx, bz, sign > 0 ? Heightmap.Types.MOTION_BLOCKING : Heightmap.Types.OCEAN_FLOOR);
+        String text = (sign > 0 ? "Highest point: " : "Deepest point: ") + Math.round(sign * top) + " m";
+        p.sendSystemMessage(Component.literal(text + " at x " + bx + ", z " + bz));
+        return 1;
     }
 
     /** Terra worlds show the whole planet; other worlds show about 32 km x 16 km around 0,0. */

@@ -66,7 +66,7 @@ public final class ClientMap {
             var p = minecraft.player;
             dot(g, p.getX(), p.getZ(), 0xFFFFFFFF);
             if (marker != null) dot(g, marker[0], marker[1], 0xFFFF3030);
-            g.drawString(font, "Scroll: zoom   Drag: pan   Double-click: marker", 6, 6, 0xFFFFFF);
+            g.drawString(font, "Scroll: zoom   Drag: pan   Double-click: marker   K: teleport (cheats)", 6, 6, 0xFFFFFF);
         }
 
         @Override public boolean mouseScrolled(double mx, double my, double delta) {
@@ -88,6 +88,15 @@ public final class ClientMap {
             }
             lastClick = now;
             return true;
+        }
+
+        @Override public boolean keyPressed(int key, int scan, int mods) {
+            if (TP.matches(key, scan) && marker != null) {
+                Net.sendTeleport(marker[0], marker[1]);
+                onClose();
+                return true;
+            }
+            return super.keyPressed(key, scan, mods);
         }
 
         @Override public boolean isPauseScreen() { return false; }

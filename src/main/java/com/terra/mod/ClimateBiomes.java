@@ -48,6 +48,7 @@ public class ClimateBiomes extends BiomeSource {
     private ResourceKey<Biome> pick(int x, int z) {
         Planet p = Planet.get(gaia);
         double m = p.meters(x, z), t = p.temperatureAt(x, z, m);
+        if (m < -200) return Biomes.DEEP_OCEAN;
         if (m < 0) return t < -2 ? Biomes.FROZEN_OCEAN : t > 22 ? Biomes.WARM_OCEAN : m < -2000 ? Biomes.DEEP_OCEAN : Biomes.OCEAN;
         if (m > 4500) return Biomes.FROZEN_PEAKS;
         if (t < -12) return Biomes.SNOWY_PLAINS;

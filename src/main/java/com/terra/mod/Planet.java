@@ -77,6 +77,11 @@ public final class Planet {
         return temp > 12 && moisture(bx, bz) < 0.22;
     }
 
+    /** The city column here, or null. Cities exist only on Gaia. */
+    public Cities.Column city(int bx, int bz) {
+        return earth == null ? null : Cities.at(bx, bz, 40_075_000.0 / widthBlocks());
+    }
+
     public int widthBlocks() { return w * cell; }
 
     private double halfHeight() { return h * cell / 2.0; }
@@ -90,6 +95,11 @@ public final class Planet {
                  + (sample(x, y + 1) * (1 - tx) + sample(x + 1, y + 1) * tx) * ty;
         double rough = earth != null ? (m > 0 ? 8 + m * 0.02 : 12) : 15 + Math.max(0, m) * 0.12;
         double nx = bx / 4.0, nz = bz / 4.0;
+        if (earth == null && m < -1000) { // Gaia already has the real sea floor
+            double peak = PlanetSim.noise(seed + 11, nx, nz, 64);
+            if (peak > 0.6) m = Math.min(-300, m + Math.pow((peak - 0.6) / 0.4, 1.5) * 2500);
+            m += 90 * PlanetSim.noise(seed + 12, nx, nz, 16);
+        }
         return m + rough * (PlanetSim.noise(seed + 9, nx, nz, 8) + 0.4 * PlanetSim.noise(seed + 10, nx * 4, nz * 4, 8));
     }
 
@@ -100,7 +110,11 @@ public final class Planet {
         return seaDepth(earth.overview(u, v), u, v);
     }
 
-    public int surface(int bx, int bz) { return surfaceAt(meters(bx, bz)); }
+    public int surface(int bx, int bz) {
+        Cities.Column c = city(bx, bz);
+        if (c != null) return c.water() ? c.ground() - 12 : c.ground();
+        return surfaceAt(meters(bx, bz));
+    }
 
     public int surfaceAt(double m) {
         return SEA + (int) Math.max(-1095, Math.min(TOP - SEA, m * VERTICAL));

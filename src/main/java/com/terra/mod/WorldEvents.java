@@ -4,7 +4,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.animal.WaterAnimal;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.event.entity.living.MobSpawnEvent;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.LevelEvent;
 
@@ -31,6 +35,15 @@ final class WorldEvents {
             e.setCanceled(true);
             return;
         }
+    }
+
+    /** Real deep water is nearly empty: block 97% of fish, squid and dolphin spawns below 200 m. */
+    static void quietDeep(MobSpawnEvent.PositionCheck e) {
+        if (e.getSpawnType() == MobSpawnType.NATURAL && e.getY() < Planet.SEA - 20
+                && e.getEntity() instanceof WaterAnimal
+                && e.getLevel().getLevel().getChunkSource().getGenerator() instanceof PlanetGenerator
+                && e.getLevel().getRandom().nextInt(100) >= 3)
+            e.setResult(Event.Result.DENY);
     }
 
     /** Rain follows cloud systems that drift with the wind, separately for each player. Visual only. */
