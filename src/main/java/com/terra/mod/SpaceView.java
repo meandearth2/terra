@@ -13,6 +13,7 @@ import java.util.Map;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -22,6 +23,7 @@ import net.minecraftforge.client.event.*;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
@@ -313,7 +315,7 @@ public final class SpaceView {
             RenderSystem.setShaderTexture(2, earth ? named("earth_land") : bump ? named(name + "_height") : black());
             RenderSystem.setShaderTexture(3, earth ? named("earth_aurora") : black());
         }
-        shader.safeGetUniform("Flags").set(mode, bump ? 1f : 0f, earth ? 1f : 0f, b.name().equals("Saturn") ? 1f : 0f);
+        shader.safeGetUniform("Flags").set(mode, bump ? b.name().equals("Mercury") ? 0.002f : 0.007f : 0f, earth ? 1f : 0f, b.name().equals("Saturn") ? 1f : 0f);
         shader.safeGetUniform("Spin").set((float) ((System.currentTimeMillis() % 3_600_000) / 3_600_000.0));
         quad();
     }
@@ -365,18 +367,26 @@ public final class SpaceView {
         shader.safeGetUniform("Flags").set(0f, 0f, 0f, 0f);
         quad();
 
+        bodies(me, fwd, right, up, m00, m11, pixel, -1, null);
+        end();
+    }
+
+    private static void bodies(double[] eye, Vector3f fwd, Vector3f right, Vector3f up, float m00, float m11,
+                               float pixel, int skip, Vector3f zenith) {
         Integer[] order = new Integer[pos.length];
         for (int i = 0; i < order.length; i++) order[i] = i;
-        java.util.Arrays.sort(order, (a, b) -> Double.compare(distance(b), distance(a))); // far first
+        java.util.Arrays.sort(order, (a, b) -> Double.compare(away(eye, b), away(eye, a))); // far first
         for (int i : order) {
+            if (i == skip) continue;
             boolean star = Universe.BODIES.get(i).kind() == Universe.Kind.STAR;
-            double d = distance(i), real = Math.asin(Math.min(1, radius[i] / d));
+            double d = away(eye, i), real = Math.asin(Math.min(1, radius[i] / d));
             boolean near = d < 200 * AU;
             if (!star && !near) continue;
             double angle = Math.max(real, pixel * (star ? 2.0 : 0.8)); // never smaller than a dot
             double k = 1 / Math.sin(angle); // distance in shown radii
-            Vector3f c = new Vector3f((float) ((pos[i][0] - me[0]) / d * k), (float) ((pos[i][1] - me[1]) / d * k),
-                    (float) ((pos[i][2] - me[2]) / d * k));
+            Vector3f c = new Vector3f((float) ((pos[i][0] - eye[0]) / d * k), (float) ((pos[i][1] - eye[1]) / d * k),
+                    (float) ((pos[i][2] - eye[2]) / d * k));
+            if (zenith != null && c.dot(zenith) < -0.1f * c.length()) continue; // below the horizon
             float x = c.dot(right), y = c.dot(up), z = c.dot(fwd);
             float reach = star ? 4f : Universe.BODIES.get(i).name().equals("Saturn") ? 2.4f : 1.1f;
             float[] rect = {-1, -1, 1, 1};
@@ -389,7 +399,56 @@ public final class SpaceView {
             // planets only a few pixels wide are drawn as plain dots, so their big textures are not loaded yet
             body(i, c, rect, pixel, star || real < pixel * 3 ? 2 : 1);
         }
+    }
+
+    private static double away(double[] eye, int i) {
+        double x = pos[i][0] - eye[0], y = pos[i][1] - eye[1], z = pos[i][2] - eye[2];
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    /** The sky while you stand on a surface. Drawn right after Minecraft's sky, so the ground covers it. */
+    @SubscribeEvent public static void surfaceSky(RenderLevelStageEvent e) {
+        int here = ClientSpace.here;
+        Minecraft mc = Minecraft.getInstance();
+        if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || here < 0 || mc.level == null || shader == null) return;
+        Universe.Body b = Universe.BODIES.get(here);
+        if (b.kind() == Universe.Kind.STAR) return;
+        build();
+        // the main thing in the sky: Earth from the Moon, otherwise the sun. It sits 40 degrees up in the north.
+        double[] s = sunDir(here);
+        Vector3f main = new Vector3f((float) s[0], (float) s[1], (float) s[2]);
+        if (b.name().equals("Moon")) main.set((float) (pos[here - 1][0] - pos[here][0]),
+                (float) (pos[here - 1][1] - pos[here][1]), (float) (pos[here - 1][2] - pos[here][2])).normalize();
+        Quaternionf turn = new Quaternionf().rotationTo(new Vector3f(0, 0.643f, -0.766f), main);
+        Vector3f zenith = new Vector3f(0, 1, 0).rotate(turn);
+        double[] eye = {pos[here][0] + zenith.x * radius[here], pos[here][1] + zenith.y * radius[here],
+                pos[here][2] + zenith.z * radius[here]};
+        Camera cam = e.getCamera();
+        float m00 = e.getProjectionMatrix().m00(), m11 = e.getProjectionMatrix().m11();
+        Vector3f fwd = new Vector3f(cam.getLookVector()).rotate(turn), up = new Vector3f(cam.getUpVector()).rotate(turn),
+                right = new Vector3f(cam.getLeftVector()).negate().rotate(turn);
+        float pixel = 2f / m11 / mc.getWindow().getHeight();
+        begin();
+        view(fwd, new Vector3f(right).div(m00), new Vector3f(up).div(m11));
+        if (Universe.air(b) == null) { // no air: black space all day
+            shader.safeGetUniform("Rect").set(-1f, -1f, 1f, 1f);
+            shader.safeGetUniform("Flags").set(0f, 0f, 0f, 0f);
+            quad();
+        }
+        bodies(eye, fwd, right, up, m00, m11, pixel, here, zenith);
         end();
+    }
+
+    /** Minecraft's clouds would cover the planets, so Universe worlds have none. */
+    @Mod.EventBusSubscriber(modid = "terra", value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
+    public static final class Sky {
+        @SubscribeEvent public static void effects(RegisterDimensionSpecialEffectsEvent e) {
+            e.register(new ResourceLocation("terra", "tall"), new DimensionSpecialEffects.OverworldEffects() {
+                @Override public float getCloudHeight() {
+                    return ClientSpace.here == -3 ? super.getCloudHeight() : Float.NaN;
+                }
+            });
+        }
     }
 
     // ---- flying ----

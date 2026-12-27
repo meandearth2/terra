@@ -225,7 +225,7 @@ public final class Universe {
             top = sea ? SEA - 40 : SEA + 3 + (int) Math.max(0, PlanetSim.fbm(index * 31L + 5, x + HALF, z + HALF, 256) * 40);
             water = sea ? SEA : 0;
         }
-        Mat paint = img == null ? c.surface : sea ? Mat.GRAVEL : nearest(sample(img, u, v));
+        Mat paint = img == null || body.kind == Kind.VENUS ? c.surface : sea ? Mat.GRAVEL : nearest(sample(img, u, v));
         return new Column(top, paint, c.under, water);
     }
 
@@ -336,7 +336,7 @@ public final class Universe {
         return switch (b.kind) {
             case EARTH -> new double[]{0x3E5A84, 0x7D9BBE, 0.85, 1.0};
             case MARS -> new double[]{0x877064, 0x87807D, 0.65, 0.95};
-            case VENUS -> new double[]{0xC8AC74, 0xE8D8A8, 0.30, 0.85};
+            case VENUS -> new double[]{0xD8D0BC, 0x96ACC8, 0.0, 0.8};
             case TEMPERATE -> new double[]{0x44566E, 0x8098B0, 0.25, 0.75};
             case GAS -> new double[]{0x9A8468, 0xD8C4A0, 0.10, 0.70};
             case ICE_GIANT -> new double[]{0x3C7C9C, 0x98D0E4, 0.20, 0.75};

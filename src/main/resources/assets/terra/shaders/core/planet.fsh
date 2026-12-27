@@ -58,16 +58,21 @@ void main() {
         col = map(Sampler0, uv, foot).rgb;
 
         float sun = dot(n, SunDir);
-        if (Flags.y > 0.5) { // relief from the height map
+        if (Flags.y > 0.0) { // relief (Flags.y is the Bump node Distance) from the height map
             vec3 east = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0)), north = cross(n, east);
             float e = max(1.0 / float(textureSize(Sampler2, 0).x), foot / (2.0 * PI));
-            float h = map(Sampler2, uv, foot).r;
-            float hx = map(Sampler2, uv + vec2(e, 0.0), foot).r - h;
-            float hy = map(Sampler2, uv - vec2(0.0, 2.0 * e), foot).r - h;
-            vec3 bn = normalize(n - (east * hx + north * hy) * 0.012 / (e * 2.0 * PI));
+            // Blender reads the bump image as sRGB, so heights are converted to linear first
+            float h = pow(map(Sampler2, uv, foot).r, 2.2);
+            float hx = pow(map(Sampler2, uv + vec2(e, 0.0), foot).r, 2.2) - h;
+            float hy = pow(map(Sampler2, uv - vec2(0.0, 2.0 * e), foot).r, 2.2) - h;
+            vec3 bn = normalize(n - (east * hx + north * hy) * Flags.y / (e * 2.0 * PI));
             sun = dot(bn, SunDir) * smoothstep(-0.1, 0.15, sun);
         }
         float light = daylight(sun);
+        if (AirOut.a == 0.0) { // bare rock: flat looking disc with a crisp terminator, like the rough metal in Blender
+            light = pow(clamp(sun, 0.0, 1.0), 0.35) * smoothstep(-0.02, 0.1, dot(n, SunDir));
+            col *= 1.1;
+        }
         float cloud = map(Sampler1, vec2(fract(uv.x + Spin * 0.15), lat), foot).r;
         col = mix(col, vec3(0.95, 0.96, 0.97), cloud);
         float edge = pow(1.0 - mu, 2.2);

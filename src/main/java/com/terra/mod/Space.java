@@ -28,7 +28,7 @@ final class Space {
         level.getChunk(x >> 4, 0);
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, 0);
         p.stopRiding();
-        p.teleportTo(level, x + 0.5, y + 1, 0.5, p.getYRot(), p.getXRot());
+        p.teleportTo(level, x + 0.5, y + 1, 0.5, 180, -30); // face the planet or sun in the sky
         p.fallDistance = 0;
         flight(p, false);
         Net.sendHere(p, index);
