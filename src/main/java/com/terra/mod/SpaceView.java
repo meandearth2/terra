@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.*;
@@ -110,19 +111,54 @@ public final class SpaceView {
         }
     }
 
-    /** Fly to a body and stop on its sunny side. */
+    private static double[] from, to;
+    private static double progress;
+    private static final double[] velocity = new double[3];
+
+    /** Glide to a body and stop with most of its day side in view. The first call places you there at once. */
     static void goTo(int i) {
         build();
         target = i;
         double[] sun = sunDir(i);
+        Vector3f side = new Vector3f((float) sun[0], (float) sun[1], (float) sun[2]).rotateY(0.5f);
         double d = radius[i] * 3.5;
-        me = new double[]{pos[i][0] + sun[0] * d, pos[i][1] + sun[1] * d, pos[i][2] + sun[2] * d};
-        speed = radius[i] * 0.3;
-        var p = Minecraft.getInstance().player;
-        if (p != null) { // turn to face it
-            p.setYRot((float) Math.toDegrees(Math.atan2(sun[0], -sun[2])));
-            p.setXRot((float) Math.toDegrees(Math.asin(sun[1])));
+        double[] end = {side.x * d, side.y * d, side.z * d};
+        speed = radius[i];
+        java.util.Arrays.fill(velocity, 0);
+        if (me == null) {
+            me = new double[]{pos[i][0] + end[0], pos[i][1] + end[1], pos[i][2] + end[2]};
+            face(-end[0], -end[1], -end[2], 1);
+            return;
         }
+        from = new double[]{me[0] - pos[i][0], me[1] - pos[i][1], me[2] - pos[i][2]};
+        to = end;
+        progress = 0;
+    }
+
+    private static void face(double x, double y, double z, float amount) {
+        var p = Minecraft.getInstance().player;
+        if (p == null) return;
+        float yaw = (float) Math.toDegrees(Math.atan2(-x, z));
+        float pitch = (float) -Math.toDegrees(Math.asin(y / Math.sqrt(x * x + y * y + z * z)));
+        p.setYRot(Mth.rotLerp(amount, p.getYRot(), yaw));
+        p.setXRot(Mth.lerp(amount, p.getXRot(), pitch));
+        p.yRotO = p.getYRot();
+        p.xRotO = p.getXRot();
+    }
+
+    /** One frame of a glide: the distance shrinks by ratios, so both near and far parts feel smooth. */
+    private static void glide(double dt) {
+        progress = Math.min(1, progress + dt / 3.0);
+        double s = progress * progress * (3 - 2 * progress);
+        double a = Math.sqrt(from[0] * from[0] + from[1] * from[1] + from[2] * from[2]);
+        double b = Math.sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        double d = a * Math.pow(b / a, s);
+        double[] dir = new double[3];
+        for (int k = 0; k < 3; k++) dir[k] = from[k] / a * (1 - s) + to[k] / b * s;
+        double len = Math.max(1e-9, Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]));
+        for (int k = 0; k < 3; k++) me[k] = pos[target][k] + dir[k] / len * d;
+        face(-dir[0], -dir[1], -dir[2], (float) Math.min(1, dt * 6));
+        if (progress >= 1) from = null;
     }
 
     private static double[] sunDir(int i) {
@@ -265,6 +301,10 @@ public final class SpaceView {
                     (c & 255) / 255f, air == null ? 0f : (float) air[2 + k]);
         }
         boolean earth = b.kind() == Universe.Kind.EARTH, bump = false;
+        float t = air == null ? 1f : 1f - (float) air[2];
+        if (earth) shader.safeGetUniform("Trans").set(0.65f, 0.52f, 0.45f);
+        else if (b.kind() == Universe.Kind.MARS) shader.safeGetUniform("Trans").set(0.45f, 0.45f, 0.45f);
+        else shader.safeGetUniform("Trans").set(t, t, t);
         if (mode == 1) {
             String name = Universe.fileName(b);
             bump = !earth && HEIGHTS.computeIfAbsent(name, k -> Universe.read(k + "_height").isPresent());
@@ -364,10 +404,17 @@ public final class SpaceView {
         int f = (o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0);
         int r = (o.keyRight.isDown() ? 1 : 0) - (o.keyLeft.isDown() ? 1 : 0);
         int u = (o.keyJump.isDown() ? 1 : 0) - (o.keyShift.isDown() ? 1 : 0);
+        if (f != 0 || r != 0 || u != 0) from = null; // any key takes back control
+        if (from != null) glide(dt);
         Vector3f look = cam.getLookVector(), left = cam.getLeftVector(), up = cam.getUpVector();
-        me[0] += (look.x * f - left.x * r + up.x * u) * speed * dt;
-        me[1] += (look.y * f - left.y * r + up.y * u) * speed * dt;
-        me[2] += (look.z * f - left.z * r + up.z * u) * speed * dt;
+        double[] want = {look.x * f - left.x * r + up.x * u, look.y * f - left.y * r + up.y * u, look.z * f - left.z * r + up.z * u};
+        double nearest = Double.MAX_VALUE; // slow down automatically close to a surface
+        for (int i = 0; i < pos.length; i++) nearest = Math.min(nearest, distance(i) - radius[i]);
+        double actual = Math.min(speed, Math.max(1, nearest * 1.2)), ease = 1 - Math.exp(-dt * 6);
+        for (int k = 0; k < 3; k++) {
+            velocity[k] += (want[k] * actual - velocity[k]) * ease;
+            me[k] += velocity[k] * dt;
+        }
         for (int i = 0; i < pos.length; i++) { // do not fly inside anything
             double d = distance(i), min = radius[i] * 1.015;
             if (d < min) for (int k = 0; k < 3; k++) me[k] = pos[i][k] + (me[k] - pos[i][k]) * (min / Math.max(d, 1));
@@ -423,7 +470,8 @@ public final class SpaceView {
         GuiGraphics g = e.getGuiGraphics();
         var font = Minecraft.getInstance().font;
         int look = aimed(), h = g.guiHeight();
-        g.drawString(font, "Speed " + length(speed) + "/s   (scroll)", 8, h - 62, 0xC0C8E0);
+        g.drawString(font, "Speed " + length(Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]))
+                + "/s   (limit " + length(speed) + "/s, scroll)", 8, h - 62, 0xC0C8E0);
         if (look >= 0) g.drawString(font, Universe.BODIES.get(look).name() + "  " + length(distance(look) - radius[look])
                 + "   [G] go", g.guiWidth() / 2 + 8, h / 2 + 6, 0xFFDD55);
         g.drawString(font, "WASD/Space/Shift fly  [N] star map  [H] land on " + (target < 0 ? "-" : Universe.BODIES.get(target).name()),

@@ -1,6 +1,6 @@
 #version 150
 uniform sampler2D Sampler0, Sampler1, Sampler2, Sampler3;
-uniform vec3 Fwd, Rgt, Upv, Center, SunDir;
+uniform vec3 Fwd, Rgt, Upv, Center, SunDir, Trans;
 uniform vec4 AirIn, AirOut, Flags; // Flags: mode (0 sky, 1 planet, 2 star), bump, earth, rings
 uniform float Spin, PixelAngle;
 in vec2 ndc;
@@ -12,6 +12,16 @@ float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.
 vec4 map(sampler2D s, vec2 uv, float foot) {
     float lod = log2(max(foot * float(textureSize(s, 0).x) / (2.0 * PI), 1.0));
     return textureLod(s, uv, lod);
+}
+
+// wide, soft day to night falloff
+float daylight(float s) { return pow(clamp((s + 0.2) / 1.1, 0.0, 1.0), 0.9); }
+// light scattered by the air: thicker and paler toward the edge, grey-green at dusk
+vec3 scatter(float edge, float s) {
+    vec3 c = mix(AirIn.rgb * AirIn.a, AirOut.rgb * AirOut.a, edge);
+    float dusk = 1.0 - smoothstep(0.0, 0.55, s);
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(0.95, 1.05, 1.0), dusk * 0.6);
+    return c * daylight(s + 0.05);
 }
 
 void main() {
@@ -57,25 +67,25 @@ void main() {
             vec3 bn = normalize(n - (east * hx + north * hy) * 0.012 / (e * 2.0 * PI));
             sun = dot(bn, SunDir) * smoothstep(-0.1, 0.15, sun);
         }
-        float light = smoothstep(-0.12, 0.68, sun);
+        float light = daylight(sun);
         float cloud = map(Sampler1, vec2(fract(uv.x + Spin * 0.15), lat), foot).r;
         col = mix(col, vec3(0.95, 0.96, 0.97), cloud);
-        float edge = pow(1.0 - mu, 1.6);
-        col = mix(col, mix(AirIn.rgb, AirOut.rgb, edge), mix(AirIn.a, AirOut.a, edge));
-        col *= (0.012 + 0.988 * light) * (1.0 + 0.3 * Flags.z); // Earth is brighter, like the Blender render
+        float edge = pow(1.0 - mu, 2.2);
+        col = col * mix(Trans, Trans * 0.3, edge) * (0.012 + 0.988 * light) + scatter(edge, dot(n, SunDir));
         if (Flags.z > 0.5) { // Earth: sun glint on water and aurora at night
             float sea = 1.0 - step(0.03, abs(map(Sampler2, uv, foot).r - 92.0 / 255.0));
             vec3 h = normalize(SunDir - d);
-            col += vec3(1.0, 0.93, 0.8) * pow(max(dot(n, h), 0.0), 90.0) * 0.35 * sea * (1.0 - cloud) * light;
-            col += vec3(0.15, 0.9, 0.45) * map(Sampler3, uv, foot).r * (1.0 - smoothstep(-0.2, 0.1, sun)) * 0.6;
+            col += vec3(1.0, 0.93, 0.8) * pow(max(dot(n, h), 0.0), 40.0) * 0.12 * sea * (1.0 - cloud) * light;
+            col += vec3(0.15, 0.9, 0.45) * map(Sampler3, uv, foot).r * (1.0 - smoothstep(-0.2, 0.1, sun)) * 0.3;
         }
         alpha = cover;
     }
-    if (AirOut.a > 0.0 && b > 0.0 && r > 1.0 && r < 1.035) { // thin glow of air above the edge
-        float day = clamp(dot(off / r, SunDir) + 0.6, 0.0, 1.0);
-        float a = pow(1.0 - (r - 1.0) / 0.035, 2.0) * day * AirOut.a * (1.0 - alpha);
+    if (AirOut.a > 0.0 && b > 0.0 && r > 1.0 - px && r < 1.025) { // the air continues past the edge and fades out
+        vec3 n = off / r;
+        float lit = dot(n, SunDir);
+        float a = smoothstep(1.025, 1.0, r) * daylight(lit + 0.1) * (1.0 - alpha);
         if (a > 0.0) {
-            col = (col * alpha + AirOut.rgb * a) / (alpha + a);
+            col = (col * alpha + scatter(1.0, lit) * a) / (alpha + a);
             alpha += a;
         }
     }

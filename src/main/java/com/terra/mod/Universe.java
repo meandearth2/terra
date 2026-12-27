@@ -334,8 +334,8 @@ public final class Universe {
     /** {color in the middle, color at the edge, haze in the middle, haze at the edge}, or null for airless. */
     static double[] air(Body b) {
         return switch (b.kind) {
-            case EARTH -> new double[]{0x3E587E, 0x7893B4, 0.42, 0.92};
-            case MARS -> new double[]{0x6B5440, 0xA8896A, 0.22, 0.82};
+            case EARTH -> new double[]{0x3E5A84, 0x7D9BBE, 0.85, 1.0};
+            case MARS -> new double[]{0x877064, 0x87807D, 0.65, 0.95};
             case VENUS -> new double[]{0xC8AC74, 0xE8D8A8, 0.30, 0.85};
             case TEMPERATE -> new double[]{0x44566E, 0x8098B0, 0.25, 0.75};
             case GAS -> new double[]{0x9A8468, 0xD8C4A0, 0.10, 0.70};
