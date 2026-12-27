@@ -44,6 +44,7 @@ public class TerraMod {
     private static final DeferredRegister<Codec<? extends BiomeSource>> SOURCES =
             DeferredRegister.create(Registries.BIOME_SOURCE, "terra");
     static final RegistryObject<Codec<PlanetGenerator>> GEN = GENERATORS.register("planet", () -> PlanetGenerator.CODEC);
+    static final RegistryObject<Codec<UniverseGenerator>> UNIVERSE = GENERATORS.register("universe", () -> UniverseGenerator.CODEC);
     static final RegistryObject<Codec<ClimateBiomes>> BIOMES = SOURCES.register("climate", () -> ClimateBiomes.CODEC);
 
     @SuppressWarnings("removal")
@@ -53,6 +54,13 @@ public class TerraMod {
         SOURCES.register(bus);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CONFIG);
         Net.register();
+        var textures = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("terra/textures");
+        try {
+            java.nio.file.Files.createDirectories(textures); // so there is somewhere to drop them
+        } catch (java.io.IOException e) {
+            e.printStackTrace();
+        }
+        Universe.setTextureDir(textures);
         MinecraftForge.EVENT_BUS.addListener((ServerAboutToStartEvent e) ->
                 Planet.reset(e.getServer().getWorldData().worldGenOptions().seed()));
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
@@ -60,6 +68,15 @@ public class TerraMod {
                     Component.literal("Terra: could not load the heightmap in config/terra, so Gaia is all ocean."));
         });
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::spawnOnLand);
+        MinecraftForge.EVENT_BUS.addListener(Space::spawnOnEarth);
+        MinecraftForge.EVENT_BUS.addListener(Space::gravity);
+        MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> e.getDispatcher().register(
+                Commands.literal("space").executes(c -> {
+                    var player = c.getSource().getPlayerOrException();
+                    if (Space.inUniverse(player.serverLevel())) Net.sendOpenSpace(player);
+                    else player.sendSystemMessage(Component.literal("/space only works in a Universe world."));
+                    return 1;
+                })));
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::moveRain);
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::quietDeep);
         MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> {

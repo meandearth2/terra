@@ -25,6 +25,9 @@ public final class Net {
 
     public record MapData(double blocksPerPixel, int[] colors) {}
     public record Teleport(int x, int z) {}
+    public record OpenSpace() {}
+    public record Travel(int body) {}
+    public record Here(int body) {}
 
     private static final SimpleChannel CH = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("terra", "main"), () -> "1", "1"::equals, "1"::equals);
@@ -53,6 +56,18 @@ public final class Net {
     }
 
     static void register() {
+        CH.registerMessage(2, OpenSpace.class, (m, b) -> {}, b -> new OpenSpace(), (m, ctx) -> {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientSpace.open()));
+            ctx.get().setPacketHandled(true);
+        });
+        CH.registerMessage(3, Travel.class, (m, b) -> b.writeInt(m.body), b -> new Travel(b.readInt()), (m, ctx) -> {
+            ctx.get().enqueueWork(() -> Space.travel(ctx.get().getSender(), m.body));
+            ctx.get().setPacketHandled(true);
+        });
+        CH.registerMessage(4, Here.class, (m, b) -> b.writeInt(m.body), b -> new Here(b.readInt()), (m, ctx) -> {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientSpace.here = m.body));
+            ctx.get().setPacketHandled(true);
+        });
         CH.registerMessage(0, MapData.class,
                 (m, b) -> { b.writeDouble(m.blocksPerPixel); b.writeByteArray(pack(m.colors)); },
                 b -> new MapData(b.readDouble(), unpack(b.readByteArray())),
@@ -69,6 +84,10 @@ public final class Net {
                     ctx.get().setPacketHandled(true);
                 });
     }
+
+    static void sendOpenSpace(ServerPlayer p) { CH.send(PacketDistributor.PLAYER.with(() -> p), new OpenSpace()); }
+    static void sendHere(ServerPlayer p, int body) { CH.send(PacketDistributor.PLAYER.with(() -> p), new Here(body)); }
+    static void sendTravel(int body) { CH.sendToServer(new Travel(body)); }
 
     static void sendTeleport(int x, int z) { CH.sendToServer(new Teleport(x, z)); }
 
