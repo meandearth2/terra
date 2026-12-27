@@ -70,10 +70,12 @@ public class TerraMod {
         MinecraftForge.EVENT_BUS.addListener(WorldEvents::spawnOnLand);
         MinecraftForge.EVENT_BUS.addListener(Space::spawnOnEarth);
         MinecraftForge.EVENT_BUS.addListener(Space::gravity);
+        MinecraftForge.EVENT_BUS.addListener(Space::login);
         MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> e.getDispatcher().register(
                 Commands.literal("space").executes(c -> {
                     var player = c.getSource().getPlayerOrException();
-                    if (Space.inUniverse(player.serverLevel())) Net.sendOpenSpace(player);
+                    if (Space.inSpace(player)) Net.sendOpenSpace(player);
+                    else if (Space.inUniverse(player.serverLevel())) Space.toSpace(player);
                     else player.sendSystemMessage(Component.literal("/space only works in a Universe world."));
                     return 1;
                 })));

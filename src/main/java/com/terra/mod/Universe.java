@@ -127,7 +127,7 @@ public final class Universe {
         return TEXTURES.computeIfAbsent(index, i -> read(fileName(BODIES.get(i)))).orElse(null);
     }
 
-    private static Optional<BufferedImage> read(String name) {
+    static Optional<BufferedImage> read(String name) {
         for (String ext : new String[]{".png", ".jpg", ".jpeg"}) {
             try {
                 java.io.File file = textureDir == null ? null : textureDir.resolve(name + ext).toFile();
@@ -163,7 +163,7 @@ public final class Universe {
     }
 
     /** Cloud cover 0..255 for each map pixel: from <name>_clouds.png, or made up for Earth and Mars. */
-    private static int[] cloudMap(int index) {
+    static int[] cloudMap(int index) {
         return CLOUD_MAPS.computeIfAbsent(index, i -> {
             Body body = BODIES.get(i);
             BufferedImage img = CLOUDS.computeIfAbsent(i, k -> read(fileName(body) + "_clouds")).orElse(null);
@@ -297,7 +297,7 @@ public final class Universe {
     // ---- globes for the star map ----
 
     /** The flat surface map of a body, made once and then reused: this is what keeps spinning fast. */
-    private static int[] surfaceMap(int index) {
+    static int[] surfaceMap(int index) {
         return MAPS.computeIfAbsent(index, i -> {
             Body body = BODIES.get(i);
             BufferedImage img = texture(i);
@@ -329,16 +329,10 @@ public final class Universe {
         });
     }
 
-    /** Maps are always twice as wide as tall. */
-    private static int lookup(int[] map, double u, double v) {
-        int h = (int) Math.round(Math.sqrt(map.length / 2.0)), w = h * 2;
-        return map[Math.min(h - 1, (int) (v * h)) * w + Math.min(w - 1, (int) (u * w))];
-    }
-
     private static int mix(int a, int b, double t) { return MapColors.mix(a, b, t); }
 
     /** {color in the middle, color at the edge, haze in the middle, haze at the edge}, or null for airless. */
-    private static double[] air(Body b) {
+    static double[] air(Body b) {
         return switch (b.kind) {
             case EARTH -> new double[]{0x3E587E, 0x7893B4, 0.42, 0.92};
             case MARS -> new double[]{0x6B5440, 0xA8896A, 0.22, 0.82};
@@ -348,64 +342,5 @@ public final class Universe {
             case ICE_GIANT -> new double[]{0x3C7C9C, 0x98D0E4, 0.20, 0.75};
             default -> null;
         };
-    }
-
-    /**
-     * A lit globe with atmosphere, clouds and rings as size x size ARGB. The planet's radius is 1/1.6 of the
-     * half width, leaving room for the glow. spin turns it, 0..1 per rotation.
-     */
-    public static int[] globe(int index, int size, double spin) {
-        Body b = BODIES.get(index);
-        int[] map = surfaceMap(index), out = new int[size * size];
-        boolean star = b.kind == Kind.STAR, rings = b.name.equals("Saturn");
-        double[] air = air(b);
-        int[] clouds = cloudMap(index);
-        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
-            double nx = ((x + 0.5) / size * 2 - 1) * 1.6, ny = ((y + 0.5) / size * 2 - 1) * 1.6;
-            double r = Math.sqrt(nx * nx + ny * ny);
-            int color = 0;
-            double alpha = 0;
-            if (r <= 1) {
-                double nz = Math.sqrt(1 - r * r);
-                double u = Math.atan2(nx, nz) / (2 * Math.PI) + 0.5 + spin, v = Math.asin(ny) / Math.PI + 0.5;
-                u -= Math.floor(u);
-                color = lookup(map, u, v);
-                double cu = u + spin * 0.15; // clouds drift over the ground
-                cu -= Math.floor(cu);
-                int cloud = lookup(clouds, cu, v);
-                color = mix(color, b.kind == Kind.MARS ? 0xD8CFC6 : 0xF2F4F8, cloud / 255.0);
-                if (star) color = mix(mix(color, 0x000000, (1 - nz) * 0.35), 0xFFFFFF, nz * 0.25);
-                else {
-                    double sun = -0.45 * nx - 0.22 * ny + 0.87 * nz; // sunlight from the upper left
-                    double t = Math.max(0, Math.min(1, (sun + 0.12) / 0.8));
-                    double light = t * t * (3 - 2 * t); // soft edge between day and night
-                    if (air != null) {
-                        double edge = Math.pow(1 - nz, 1.6);
-                        color = mix(color, mix((int) air[0], (int) air[1], edge), air[2] + (air[3] - air[2]) * edge);
-                    }
-                    color = mix(0x010102, color, 0.02 + 0.98 * light);
-                }
-                alpha = 1;
-            } else if (star) {
-                color = mix(lookup(map, 0, 0.5), 0xFFFFFF, 0.2);
-                alpha = Math.pow(Math.max(0, 1 - (r - 1) / 0.6), 2.5);
-            } else if (air != null && r < 1.035) { // a thin, soft rim of air
-                double sun = Math.max(0, Math.min(1, (-0.45 * nx - 0.22 * ny) / r + 0.5));
-                color = (int) air[1];
-                alpha = Math.pow(1 - (r - 1) / 0.035, 2) * sun * air[3];
-            }
-            // smooth the outline of the planet
-            if (air == null && !star && r > 1 - 3.2 / size && r <= 1) alpha = (1 - r) * size / 3.2;
-            if (rings) { // a tilted disc: in front of the planet below the middle, behind it above
-                double rr = Math.hypot(nx, ny / 0.32);
-                if (rr > 1.18 && rr < 1.58 && (r > 1 || ny > 0) && !(rr > 1.43 && rr < 1.47)) {
-                    int ring = mix(0xCDB893, 0x8A7A60, 0.5 + 0.5 * Math.sin(rr * 90));
-                    color = alpha > 0 ? mix(color, ring, 0.85) : ring;
-                    alpha = Math.max(alpha, 0.85);
-                }
-            }
-            out[y * size + x] = (int) (alpha * 255) << 24 | color;
-        }
-        return out;
     }
 }

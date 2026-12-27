@@ -1,0 +1,15 @@
+{"vertex":"terra:planet","fragment":"terra:planet","attributes":["Position"],
+ "samplers":[{"name":"Sampler0"},{"name":"Sampler1"},{"name":"Sampler2"},{"name":"Sampler3"}],
+ "uniforms":[
+  {"name":"Rect","type":"float","count":4,"values":[-1,-1,1,1]},
+  {"name":"Fwd","type":"float","count":3,"values":[0,0,-1]},
+  {"name":"Rgt","type":"float","count":3,"values":[1,0,0]},
+  {"name":"Upv","type":"float","count":3,"values":[0,1,0]},
+  {"name":"Center","type":"float","count":3,"values":[0,0,-4]},
+  {"name":"SunDir","type":"float","count":3,"values":[0,0,1]},
+  {"name":"AirIn","type":"float","count":4,"values":[0,0,0,0]},
+  {"name":"AirOut","type":"float","count":4,"values":[0,0,0,0]},
+  {"name":"Flags","type":"float","count":4,"values":[0,0,0,0]},
+  {"name":"Spin","type":"float","count":1,"values":[0]},
+  {"name":"PixelAngle","type":"float","count":1,"values":[0.001]}
+ ]}

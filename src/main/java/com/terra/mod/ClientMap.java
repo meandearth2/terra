@@ -126,5 +126,5 @@ public final class ClientMap {
                 e.getWindow().getGuiScaledWidth() / 2, 8, 0xFFDD55);
     }
 
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { marker = null; ClientSpace.here = -1; }
+    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { marker = null; ClientSpace.here = -3; }
 }

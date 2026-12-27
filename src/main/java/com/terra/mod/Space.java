@@ -5,6 +5,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -19,7 +21,8 @@ final class Space {
     static boolean inUniverse(ServerLevel level) { return level.getChunkSource().getGenerator() instanceof UniverseGenerator; }
 
     static void travel(ServerPlayer p, int index) {
-        if (p == null || index < 0 || index >= Universe.BODIES.size() || !inUniverse(p.serverLevel())) return;
+        if (p == null || index < -1 || index >= Universe.BODIES.size() || !inUniverse(p.serverLevel())) return;
+        if (index == -1) { toSpace(p); return; }
         ServerLevel level = p.serverLevel();
         int x = index * Universe.SPACING;
         level.getChunk(x >> 4, 0);
@@ -27,8 +30,42 @@ final class Space {
         p.stopRiding();
         p.teleportTo(level, x + 0.5, y + 1, 0.5, p.getYRot(), p.getXRot());
         p.fallDistance = 0;
+        flight(p, false);
+        Net.sendHere(p, index);
         Universe.Body b = Universe.BODIES.get(index);
         p.sendSystemMessage(Component.literal(b.name() + " (" + b.status() + "): " + b.note()));
+    }
+
+    /** An empty spot west of every planet patch. The client draws space around you while you are there. */
+    private static final double SPACE_X = -50_000;
+
+    static boolean inSpace(ServerPlayer p) { return inUniverse(p.serverLevel()) && p.getX() < -40_000; }
+
+    static void toSpace(ServerPlayer p) {
+        p.stopRiding();
+        p.teleportTo(p.serverLevel(), SPACE_X + 0.5, 600, 0.5, p.getYRot(), p.getXRot());
+        flight(p, true);
+        Net.sendHere(p, -2);
+    }
+
+    private static void flight(ServerPlayer p, boolean space) {
+        p.setNoGravity(space);
+        p.setDeltaMovement(0, 0, 0);
+        p.fallDistance = 0;
+        if (space) {
+            var a = p.getAbilities();
+            a.mayfly = a.flying = a.invulnerable = true;
+        } else p.gameMode.getGameModeForPlayer().updatePlayerAbilities(p.getAbilities());
+        p.onUpdateAbilities();
+    }
+
+    /** The first time you join a Universe world, you start out in space. */
+    static void login(PlayerEvent.PlayerLoggedInEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || !inUniverse(p.serverLevel())) return;
+        var data = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if (!data.getBoolean("terraSpace") || inSpace(p)) toSpace(p);
+        data.putBoolean("terraSpace", true);
+        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, data);
     }
 
     static void gravity(TickEvent.PlayerTickEvent e) {
@@ -40,7 +77,13 @@ final class Space {
         g.removeModifier(GRAVITY);
         if (wanted != 1) g.addTransientModifier(new AttributeModifier(GRAVITY, "terra gravity", wanted - 1,
                 AttributeModifier.Operation.MULTIPLY_TOTAL));
-        if (inUniverse(p.serverLevel())) Net.sendHere(p, body);
+        if (inSpace(p)) {
+            flight(p, true);
+            Net.sendHere(p, -2);
+        } else if (inUniverse(p.serverLevel())) {
+            if (p.isNoGravity()) flight(p, false);
+            Net.sendHere(p, body);
+        } else Net.sendHere(p, -3);
     }
 
     static void spawnOnEarth(LevelEvent.CreateSpawnPosition e) {

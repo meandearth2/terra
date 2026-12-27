@@ -38,9 +38,9 @@ public class UniverseGenerator extends ChunkGenerator {
             case GRAVEL -> Blocks.GRAVEL; case ANDESITE -> Blocks.ANDESITE; case SNOW -> Blocks.SNOW_BLOCK;
             case PACKED_ICE -> Blocks.PACKED_ICE; case BLUE_ICE -> Blocks.BLUE_ICE; case WATER -> Blocks.WATER;
             case GRASS -> Blocks.GRASS_BLOCK; case FOREST -> Blocks.MOSS_BLOCK; case CALCITE -> Blocks.CALCITE; case TUFF -> Blocks.TUFF;
-            case TERRACOTTA -> Blocks.TERRACOTTA; case BROWN -> Blocks.BROWN_TERRACOTTA; case ORANGE -> Blocks.ORANGE_WOOL;
-            case WHITE -> Blocks.WHITE_WOOL; case LIGHT_BLUE -> Blocks.LIGHT_BLUE_WOOL; case BLUE -> Blocks.BLUE_WOOL;
-            case CYAN -> Blocks.CYAN_WOOL; case GLOW_RED -> Blocks.SHROOMLIGHT; case GLOW_ORANGE -> Blocks.OCHRE_FROGLIGHT;
+            case TERRACOTTA -> Blocks.TERRACOTTA; case BROWN -> Blocks.BROWN_TERRACOTTA; case ORANGE -> Blocks.ORANGE_CONCRETE;
+            case WHITE -> Blocks.WHITE_CONCRETE; case LIGHT_BLUE -> Blocks.LIGHT_BLUE_CONCRETE; case BLUE -> Blocks.BLUE_CONCRETE;
+            case CYAN -> Blocks.CYAN_CONCRETE; case GLOW_RED -> Blocks.SHROOMLIGHT; case GLOW_ORANGE -> Blocks.OCHRE_FROGLIGHT;
             case GLOW_YELLOW -> Blocks.GLOWSTONE; case GLOW_WHITE -> Blocks.SEA_LANTERN; case GLASS -> Blocks.GLASS;
         };
         return b.defaultBlockState();

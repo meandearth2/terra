@@ -1,13 +1,9 @@
 package com.terra.mod;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ViewportEvent;
@@ -17,10 +13,11 @@ import net.minecraftforge.fml.common.Mod;
 /** The 3D star map and the colored haze on each planet. */
 @Mod.EventBusSubscriber(modid = "terra", value = Dist.CLIENT)
 public final class ClientSpace {
-    static int here = -1;
-    private static final ResourceLocation GLOBE = new ResourceLocation("terra", "globe");
+    /** Body you stand on; -1 empty, -2 flying in space, -3 not a Universe world. */
+    static int here = -3;
 
     static void open() {
+        SpaceView.forget();
         Universe.reload(); // picks up textures added while the game is running
         Minecraft.getInstance().setScreen(new StarScreen());
     }
@@ -48,31 +45,8 @@ public final class ClientSpace {
         }
 
         private double spin;
-        private int shownSize;
-        private double shownSpin = -1;
 
-        private void select(int body) {
-            selected = body;
-            shownSpin = -1; // redraw
-        }
-
-        /** Level of detail: a small picture while you drag, a sharp one when you let go. */
-        private void globe(GuiGraphics g, int cx, int cy, int across) {
-            int size = dragged > 4 ? 128 : 384;
-            if (size != shownSize || spin != shownSpin) {
-                int[] px = Universe.globe(selected, size, spin);
-                NativeImage img = new NativeImage(size, size, true);
-                for (int i = 0; i < px.length; i++) { // ARGB -> ABGR
-                    int c = px[i];
-                    img.setPixelRGBA(i % size, i / size, c & 0xFF00FF00 | (c & 0xFF) << 16 | (c >> 16 & 0xFF));
-                }
-                Minecraft.getInstance().getTextureManager().register(GLOBE, new DynamicTexture(img));
-                shownSize = size;
-                shownSpin = spin;
-            }
-            RenderSystem.enableBlend();
-            g.blit(GLOBE, cx - across / 2, cy - across / 2, across, across, 0, 0, size, size, size, size);
-        }
+        private void select(int body) { selected = body; }
 
         /** Bodies of the chosen star, listed down the right side. */
         private int rowY(int row) { return 24 + row * 12; }
@@ -84,7 +58,7 @@ public final class ClientSpace {
                 int x = sky.nextInt(Math.max(1, width)), y = sky.nextInt(Math.max(1, height));
                 g.fill(x, y, x + 1, y + 1, sky.nextInt(5) == 0 ? 0xFF8890B0 : 0xFF404460);
             }
-            if (selected >= 0) globe(g, (int) (width * 0.36), height / 2, (int) Math.min(height * 0.95, width * 0.68));
+            if (selected >= 0) SpaceView.preview(g, selected, (int) (width * 0.36), height / 2, (int) Math.min(height * 0.7, width * 0.5), spin);
             for (int i = 0; selected < 0 && i < Universe.STARS.size(); i++) {
                 Universe.Star s = Universe.STARS.get(i);
                 double[] p = project(s);
@@ -109,7 +83,7 @@ public final class ClientSpace {
                     y += 10;
                 }
                 g.fill(left, height - 24, left + 80, height - 8, 0xFF2A5A3A);
-                g.drawString(font, "Travel there", left + 8, height - 20, 0xFFFFFF);
+                g.drawString(font, SpaceView.active() ? "Fly there" : "Land there", left + 8, height - 20, 0xFFFFFF);
                 g.drawString(font, "Texture: " + Universe.fileName(b) + ".png", left, height - 36, 0x606880);
                 g.fill(6, 6, 56, 20, 0xFF23304A);
                 g.drawString(font, "< Stars", 12, 9, 0xFFFFFF);
@@ -139,7 +113,8 @@ public final class ClientSpace {
             if (selected >= 0 && mx < 56 && my < 20) { selected = -1; return true; }
             int left = (int) (width * 0.72);
             if (selected >= 0 && mx >= left && mx < left + 80 && my >= height - 24) {
-                Net.sendTravel(selected);
+                if (SpaceView.active()) SpaceView.goTo(selected);
+                else Net.sendTravel(selected);
                 onClose();
                 return true;
             }
