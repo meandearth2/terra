@@ -268,10 +268,10 @@ public final class SpaceView {
         if (mode == 1) {
             String name = Universe.fileName(b);
             bump = !earth && HEIGHTS.computeIfAbsent(name, k -> Universe.read(k + "_height").isPresent());
-            shader.setSampler("Sampler0", surface(i));
-            shader.setSampler("Sampler1", clouds(i));
-            shader.setSampler("Sampler2", earth ? named("earth_land") : bump ? named(name + "_height") : black());
-            shader.setSampler("Sampler3", earth ? named("earth_aurora") : black());
+            RenderSystem.setShaderTexture(0, surface(i));
+            RenderSystem.setShaderTexture(1, clouds(i));
+            RenderSystem.setShaderTexture(2, earth ? named("earth_land") : bump ? named(name + "_height") : black());
+            RenderSystem.setShaderTexture(3, earth ? named("earth_aurora") : black());
         }
         shader.safeGetUniform("Flags").set(mode, bump ? 1f : 0f, earth ? 1f : 0f, b.name().equals("Saturn") ? 1f : 0f);
         shader.safeGetUniform("Spin").set((float) ((System.currentTimeMillis() % 3_600_000) / 3_600_000.0));

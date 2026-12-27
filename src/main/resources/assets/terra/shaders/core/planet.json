@@ -1,4 +1,5 @@
-{"vertex":"terra:planet","fragment":"terra:planet","attributes":["Position"],
+{"blend":{"func":"add","srcrgb":"srcalpha","dstrgb":"1-srcalpha","srcalpha":"1","dstalpha":"1-srcalpha"},
+ "vertex":"terra:planet","fragment":"terra:planet","attributes":["Position"],
  "samplers":[{"name":"Sampler0"},{"name":"Sampler1"},{"name":"Sampler2"},{"name":"Sampler3"}],
  "uniforms":[
   {"name":"Rect","type":"float","count":4,"values":[-1,-1,1,1]},
