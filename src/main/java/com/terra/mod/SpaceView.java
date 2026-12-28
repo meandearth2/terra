@@ -123,7 +123,7 @@ public final class SpaceView {
         target = i;
         double[] sun = sunDir(i);
         Vector3f side = new Vector3f((float) sun[0], (float) sun[1], (float) sun[2]).rotateY(0.5f);
-        double d = radius[i] * 3.5;
+        double d = radius[i] * (Universe.BODIES.get(i).name().equals("Saturn") ? 7 : 3.5);
         double[] end = {side.x * d, side.y * d, side.z * d};
         speed = radius[i];
         java.util.Arrays.fill(velocity, 0);
@@ -312,8 +312,8 @@ public final class SpaceView {
             bump = !earth && HEIGHTS.computeIfAbsent(name, k -> Universe.read(k + "_height").isPresent());
             RenderSystem.setShaderTexture(0, surface(i));
             RenderSystem.setShaderTexture(1, clouds(i));
-            RenderSystem.setShaderTexture(2, earth ? named("earth_land") : bump ? named(name + "_height") : black());
-            RenderSystem.setShaderTexture(3, earth ? named("earth_aurora") : black());
+            RenderSystem.setShaderTexture(2, b.name().equals("Saturn") ? named("saturn_rings") : earth ? named("earth_land") : bump ? named(name + "_height") : black());
+            RenderSystem.setShaderTexture(3, b.name().equals("Saturn") ? named("saturn_ering") : b.name().equals("Saturn") ? named("saturn_ering") : earth ? named("earth_aurora") : black());
         }
         shader.safeGetUniform("Flags").set(mode, bump ? b.name().equals("Mercury") ? 0.002f : 0.007f : 0f, earth ? 1f : 0f, b.name().equals("Saturn") ? 1f : 0f);
         shader.safeGetUniform("Spin").set((float) ((System.currentTimeMillis() % 3_600_000) / 3_600_000.0));
@@ -388,7 +388,7 @@ public final class SpaceView {
                     (float) ((pos[i][2] - eye[2]) / d * k));
             if (zenith != null && c.dot(zenith) < -0.1f * c.length()) continue; // below the horizon
             float x = c.dot(right), y = c.dot(up), z = c.dot(fwd);
-            float reach = star ? 4f : Universe.BODIES.get(i).name().equals("Saturn") ? 2.4f : 1.1f;
+            float reach = star ? 4f : Universe.BODIES.get(i).name().equals("Saturn") ? 6.3f : 1.1f;
             float[] rect = {-1, -1, 1, 1};
             if (k > reach * 3) { // small on screen: only cover the pixels it needs
                 if (z <= 0) continue;

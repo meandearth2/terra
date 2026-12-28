@@ -333,6 +333,7 @@ public final class Universe {
 
     /** {color in the middle, color at the edge, haze in the middle, haze at the edge}, or null for airless. */
     static double[] air(Body b) {
+        if (b.name().equals("Saturn")) return new double[]{0xD2CCA8, 0xC4C0CC, 0.0, 0.35};
         return switch (b.kind) {
             case EARTH -> new double[]{0x3E5A84, 0x7D9BBE, 0.85, 1.0};
             case MARS -> new double[]{0x877064, 0x87807D, 0.65, 0.95};
